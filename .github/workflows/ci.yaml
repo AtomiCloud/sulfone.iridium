@@ -30,4 +30,4 @@ jobs:
     with:
       atomi_platform: sulfone
       atomi_service: iridium
-      namespacelabs: true
+      namespacelabs: false
