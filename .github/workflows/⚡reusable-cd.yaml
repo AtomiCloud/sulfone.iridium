@@ -33,7 +33,7 @@ jobs:
           path: artifacts
       - name: Release
         env:
-          GITHUB_TOKEN: ${{ secrets.SCOOP_BREW_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FURY_TOKEN: ${{ secrets.FURY_TOKEN }}
           SCOOP_BREW_TOKEN: ${{ secrets.SCOOP_BREW_TOKEN }}
         run: nix develop .#releaser -c scripts/publish.sh

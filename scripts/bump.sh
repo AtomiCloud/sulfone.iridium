@@ -7,4 +7,4 @@ set -eou pipefail
 ./scripts/bump-cargo.sh "${version}"
 ./scripts/bump-nix.sh "${version}"
 
-cargo generate-lockfile
+cargo update --workspace
