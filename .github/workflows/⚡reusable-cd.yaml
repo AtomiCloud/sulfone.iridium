@@ -16,18 +16,15 @@ on:
 jobs:
   publish:
     name: Release Distribution
-    runs-on:
-      - nscloud-ubuntu-22.04-amd64-4x8-with-cache
-      - nscloud-cache-size-50gb
-      - nscloud-cache-tag-${{ inputs.atomi_platform }}-${{ inputs.atomi_service }}-nix-store-cache
+    runs-on: ubuntu-22.04
     steps:
       # Setup
       - uses: AtomiCloud/actions.setup-nix@v3
         with:
-          namespacelabs: ${{ inputs.namespacelabs }}
+          namespacelabs: 'false'
       - uses: AtomiCloud/actions.cache-cargo@v1
         with:
-          namespacelabs: ${{ inputs.namespacelabs }}
+          namespacelabs: 'false'
 
       # Publish
       - name: Download artifact
