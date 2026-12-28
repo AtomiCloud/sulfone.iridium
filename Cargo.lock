@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "cyanprint"
-version = "2.24.1"
+version = "2.24.2"
 dependencies = [
  "bollard",
  "chrono",

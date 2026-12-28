@@ -1,3 +1,12 @@
+## [2.24.1](https://github.com/AtomiCloud/sulfone.iridium/compare/v2.24.0...v2.24.1) (2026-12-28)
+
+
+### 🐛 Bug Fixes 🐛
+
+* propagate release and upload failures ([0320008](https://github.com/AtomiCloud/sulfone.iridium/commit/0320008d869eed47a9f3e93bd9764db42870aad4))
+* retain template history after updates ([c0af152](https://github.com/AtomiCloud/sulfone.iridium/commit/c0af152198e7023cf72b49230cbee7e5fdcc8de3))
+* retain template history after updates ([edacfe9](https://github.com/AtomiCloud/sulfone.iridium/commit/edacfe9217c78f50e639574ac9f57e3863a1ff07))
+
 ## [2.24.0](https://github.com/AtomiCloud/sulfone.iridium/compare/v2.23.0...v2.24.0) (2026-06-27)
 
 

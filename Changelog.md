@@ -1,3 +1,11 @@
+## [2.24.2](https://github.com/AtomiCloud/sulfone.iridium/compare/v2.24.1...v2.24.2) (2026-12-28)
+
+
+### 🐛 Bug Fixes 🐛
+
+* preserve locked dependencies during release bumps ([7b897e3](https://github.com/AtomiCloud/sulfone.iridium/commit/7b897e393138756e5647c6899016d91b565b45d5))
+* preserve locked dependencies during release bumps ([e3ce6f3](https://github.com/AtomiCloud/sulfone.iridium/commit/e3ce6f32a581351eb35f1650b4ec1504c590bbad))
+
 ## [2.24.1](https://github.com/AtomiCloud/sulfone.iridium/compare/v2.24.0...v2.24.1) (2026-12-28)
 
 
