@@ -33,6 +33,7 @@ with packages;
 
   releaser = [
     sg
+    rust
   ];
 
 }
