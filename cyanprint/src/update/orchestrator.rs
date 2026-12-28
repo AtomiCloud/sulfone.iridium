@@ -269,6 +269,12 @@ impl UpdateOrchestrator {
         // One-line cache summary (always printed when caching is enabled). (FR15)
         composition_operator.print_cache_summary();
 
+        cyan_state = state_manager
+            .load_state_file(&state_file_path)
+            .map_err(|e| {
+                Box::new(std::io::Error::other(format!("Failed to load state: {e}")))
+                    as Box<dyn Error + Send>
+            })?;
         // Persist file conflicts to state file (always update to clear stale entries)
         let conflicts_count = file_conflicts.len();
         cyan_state.file_conflicts = file_conflicts;
@@ -344,6 +350,178 @@ fn format_git_error(err: &GitError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use std::time::Duration;
+
+    struct RegistryFixture {
+        endpoint: String,
+        latest: Arc<AtomicI64>,
+        requested_versions: Arc<Mutex<Vec<i64>>>,
+        stop: Arc<AtomicBool>,
+        worker: Option<thread::JoinHandle<()>>,
+    }
+
+    impl RegistryFixture {
+        fn new() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let endpoint = format!("http://{}", listener.local_addr().unwrap());
+            let latest = Arc::new(AtomicI64::new(2));
+            let requested_versions = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(AtomicBool::new(false));
+            let (server_latest, server_versions, server_stop) =
+                (latest.clone(), requested_versions.clone(), stop.clone());
+            let worker = thread::spawn(move || {
+                while !server_stop.load(Ordering::SeqCst) {
+                    let (mut stream, _) = match listener.accept() {
+                        Ok(connection) => connection,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(2));
+                            continue;
+                        }
+                        Err(error) => panic!("registry fixture: {error}"),
+                    };
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut first_line = String::new();
+                    {
+                        let mut reader = BufReader::new(&mut stream);
+                        reader.read_line(&mut first_line).unwrap();
+                        loop {
+                            let mut header = String::new();
+                            reader.read_line(&mut header).unwrap();
+                            if header == "\r\n" || header.is_empty() {
+                                break;
+                            }
+                        }
+                    }
+                    let path = first_line.split_whitespace().nth(1).unwrap();
+                    let path = path.split('?').next().unwrap();
+                    let prefix = "/api/v1/Template/slug/fixture/group/versions";
+                    let principal = |version| {
+                        serde_json::json!({
+                            "id": format!("group-{version}"), "version": version,
+                            "createdAt": "2026-01-01T00:00:00Z", "description": "fixture",
+                            "properties": null
+                        })
+                    };
+                    let response = if path == prefix {
+                        serde_json::Value::Array(
+                            (1..=server_latest.load(Ordering::SeqCst))
+                                .map(principal)
+                                .collect(),
+                        )
+                    } else {
+                        let version: i64 = path
+                            .strip_prefix(&format!("{prefix}/"))
+                            .expect("unexpected registry request")
+                            .parse()
+                            .unwrap();
+                        server_versions.lock().unwrap().push(version);
+                        serde_json::json!({
+                            "principal": principal(version),
+                            "template": {
+                                "id": "group", "name": "group", "project": "fixture",
+                                "source": "", "email": "", "tags": [],
+                                "description": "fixture", "readme": "", "userId": "fixture"
+                            },
+                            "plugins": [], "processors": [], "templates": []
+                        })
+                    };
+                    let body = response.to_string();
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+                }
+            });
+            Self {
+                endpoint,
+                latest,
+                requested_versions,
+                stop,
+                worker: Some(worker),
+            }
+        }
+    }
+
+    impl Drop for RegistryFixture {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    #[test]
+    fn update_preserves_history_across_two_upgrades() {
+        let project = tempfile::tempdir().unwrap();
+        let state_path = project.path().join(".cyan_state.yaml");
+        std::fs::write(&state_path, "fixture/group:\n  active: true\n  history:\n    - version: 1\n      time: 2026-01-01T00:00:00Z\n      answers: {}\n      deterministic_states: {}\n").unwrap();
+        std::fs::write(project.path().join("keep.md"), "local file\n").unwrap();
+        // A group-only fixture exercises real update/merge/state persistence without Docker.
+        let fixture = RegistryFixture::new();
+        let registry = Rc::new(CyanRegistryClient {
+            endpoint: fixture.endpoint.clone(),
+            version: "1".to_string(),
+            client: Rc::new(
+                reqwest::blocking::Client::builder()
+                    .timeout(Duration::from_secs(5))
+                    .build()
+                    .unwrap(),
+            ),
+        });
+        let manager = DefaultStateManager::new();
+        for version in [2, 3] {
+            fixture.latest.store(version, Ordering::SeqCst);
+            fixture.requested_versions.lock().unwrap().clear();
+            let result = UpdateOrchestrator::update_templates(
+                Box::new(cyancoordinator::session::DefaultSessionIdGenerator),
+                project.path().to_str().unwrap().to_string(),
+                CyanCoordinatorClient::new(fixture.endpoint.clone()),
+                registry.clone(),
+                false,
+                false,
+                true,
+                cyancoordinator::cache::CacheConfig {
+                    enabled: false,
+                    dir: project.path().join("cache"),
+                    debug: false,
+                },
+                true,
+                std::collections::HashMap::new(),
+            )
+            .unwrap();
+            assert!(result.need_input.is_none());
+            let saved = manager.load_state_file(&state_path).unwrap();
+            let history = &saved.templates["fixture/group"].history;
+            assert_eq!(
+                history.last().unwrap().version,
+                version,
+                "state must record the completed update"
+            );
+            assert_eq!(
+                history
+                    .iter()
+                    .map(|entry| entry.version)
+                    .collect::<Vec<_>>(),
+                (1..=version).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                fixture.requested_versions.lock().unwrap().first().copied(),
+                Some(version - 1),
+                "the next update must rebuild the latest saved version"
+            );
+            assert_eq!(
+                std::fs::read_to_string(project.path().join("keep.md")).unwrap(),
+                "local file\n"
+            );
+        }
+    }
 
     #[test]
     fn test_format_git_error() {
